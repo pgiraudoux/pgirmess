@@ -28,7 +28,7 @@ function(dataframe,meth="spearman",pansmo=FALSE,abv=FALSE,lwt.cex=NULL,...){
         if (is.null(lwt.cex)) lwt.cex<-0.8/strwidth(resf)
         text(0.5, 0.6, res,col=cols,cex=lwt.cex)}
 
-    pairs(dataframe, labels= nm, panel = points, cex.labels=min(0.9/strwidth(nm)), main=tit,gap=0,
+    pairs(dataframe, labels = nm, panel = points, cex.labels=min(0.9/strwidth(nm)), main=tit,gap=0,
             upper.panel= panel1,
             lower.panel = panel2,...)
             
