@@ -1,5 +1,19 @@
 "correlog" <-
 function(coords,z,method="Moran",nbclass=NULL,...){
+    meth_idx <- pmatch(method, c("Moran", "Geary"), nomatch = 3)
+    if (meth_idx == 3) stop("Method must be 'Moran' or 'Geary'")
+
+    dnearneigh_quiet <- function(...) {
+        withCallingHandlers(
+            dnearneigh(...),
+            warning = function(w) {
+                if (grepl("neighbour object has ", conditionMessage(w), fixed = TRUE)) {
+                    invokeRestart("muffleWarning")
+                }
+            }
+        )
+    }
+
     coords<-as.matrix(coords)
     matdist<-dist(coords)
     if (is.null(nbclass)) nbclass<-nclass.Sturges(matdist)
@@ -12,32 +26,43 @@ function(coords,z,method="Moran",nbclass=NULL,...){
     lst.nb1<-rep(list(NA),nbclass)
     lst.z1<-rep(list(NA),nbclass)
     for(i in 1:length(breaks[,1])){
-        lst.z1[[i]]<-z
-        lst.nb1[[i]]<-dnearneigh(coords, breaks[i,1],breaks[i,2])
-        zero<-which(card(lst.nb1[[i]])==0)
-        if (length(zero)>0){ 
-            lst.nb1[[i]]<-dnearneigh(coords[-zero,], breaks[i,1],breaks[i,2])
+        nb<-dnearneigh_quiet(coords, breaks[i,1],breaks[i,2])
+        zero<-which(card(nb)==0)
+        if (nrow(coords) - length(zero) < 2L) {
+            lst.z1[[i]]<-numeric(0)
+        } else if (length(zero)>0){ 
+            lst.nb1[[i]]<-dnearneigh_quiet(coords[-zero, , drop = FALSE], breaks[i,1],breaks[i,2])
             lst.z1[[i]]<-z[-zero]
+        } else {
+            lst.nb1[[i]]<-nb
+            lst.z1[[i]]<-z
         }
      }
      
      lst.res1<-rep(list(NA),nbclass)
+     meth<-NULL
      for(i in 1:length(breaks[,1])){
-        xt <- switch(pmatch(method, c("Moran", "Geary"), nomatch = 3),
+        if (!inherits(lst.nb1[[i]], "nb")) {
+            lst.res1[[i]]<-c(x=NA_real_,p=NA_real_,N=0)
+            next
+        }
+        N<-sum(card(lst.nb1[[i]]))
+        xt <- switch(meth_idx,
             try(moran.test(lst.z1[[i]], nb2listw(lst.nb1[[i]],style = "W"), ...), silent = TRUE),
-            try(geary.test(lst.z1[[i]],nb2listw(lst.nb1[[i]], style = "W"), ...), silent = TRUE),
-            stop("Method must be 'Moran' or 'Geary'")) 
-        if(inherits(xt,"try-error")) {stop("Bad selection of class breaks, try another one...")}
-        else {
+            try(geary.test(lst.z1[[i]],nb2listw(lst.nb1[[i]], style = "W"), ...), silent = TRUE))
+        if(inherits(xt,"try-error")) {
+            x<-NA_real_
+            p<-NA_real_
+        } else {
+            if (is.null(meth)) meth<-names(xt[[3]][1])
             x<-xt$estimate[1]
             p<-xt$p.value
-            N<-sum(card(lst.nb1[[i]]))
         }
         lst.res1[[i]]<-c(x=x,p=p,N=N)
       }
       
-      meth<-names(xt[[3]][1])
       mat<-matrix(unlist(lst.res1),ncol=3,byrow=TRUE)
+      if (all(is.na(mat[,1]))) stop("Bad selection of class breaks, try another one...")
       res<-cbind(dist.class=rowMeans(breaks),coef=mat[,1],p.value=mat[,2],n=mat[,3])
       attributes(res)<-c(attributes(res),list(Method=meth))
       class(res)<-c("correlog","matrix")
